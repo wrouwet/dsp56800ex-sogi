@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """Flash a test image, run it until main returns, print its console log.
 
-Usage: board_run.py TOOLCHAIN IMAGE.bin IMAGE.lst [EXPECT_CHECKSUM]
+Usage: board_run.py TOOLCHAIN IMAGE.bin IMAGE.lst [CHECKSUM [FLOAT_CHECKSUM]]
 
 Uses the probe driver of dsp56800ex-open-toolchain (tools/dsc-probe). The
 program's printf output is kept in RAM (bench_log, see src/board.c); when
 main returns, crt0 executes DEBUGHLT and the core stops, and the log is
-read back over the probe. With EXPECT_CHECKSUM the "checksum" line must
-match (the host build's) and "mismatches 0" must be there."""
+read back over the probe. With CHECKSUM (and FLOAT_CHECKSUM) the
+"checksum" (and "float checksum") lines must match the host build's, and
+"mismatches 0" must be there."""
 import importlib.machinery, importlib.util, os, re, sys, time
 
 top, image, lst = sys.argv[1:4]
 want = sys.argv[4] if len(sys.argv) > 4 else None
+want_f = sys.argv[5] if len(sys.argv) > 5 else None
 loader = importlib.machinery.SourceFileLoader("dp", os.path.join(top, "tools", "dsc-probe"))
 spec = importlib.util.spec_from_loader("dp", loader)
 dp = importlib.util.module_from_spec(spec)
@@ -52,8 +54,12 @@ log = b"".join(w.to_bytes(2, "little") for w in raw)[:n].decode("latin-1").repla
 p.close()
 print(log, end="")
 if want is not None:
-    got = re.search(r"checksum (\w+)", log)
-    ok = got and got.group(1) == want and "mismatches 0 " in log
-    print(f"board vs host checksum: {'match' if got and got.group(1) == want else 'DIFFERENT'}; "
-          f"{'PASS' if ok else 'FAIL'}")
+    got = re.search(r"^checksum (\w+)", log, re.M)
+    ok = bool(got and got.group(1) == want) and "mismatches 0 " in log
+    msg = f"board vs host checksum: Q31 {'match' if got and got.group(1) == want else 'DIFFERENT'}"
+    if want_f is not None:
+        gf = re.search(r"^float checksum (\w+)", log, re.M)
+        ok = ok and bool(gf and gf.group(1) == want_f)
+        msg += f", float {'match' if gf and gf.group(1) == want_f else 'DIFFERENT'}"
+    print(f"{msg}; {'PASS' if ok else 'FAIL'}")
     sys.exit(0 if ok else 1)

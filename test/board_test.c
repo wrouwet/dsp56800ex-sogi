@@ -4,7 +4,9 @@
  * host build of this file prints the same: tools/board_run.py compares)
  * and the cycles per call. Built for the host with -DHOST. */
 #include <stdint.h>
+#include <string.h>
 #include "sogi.h"
+#include "sogi_float.h"
 #ifdef HOST
 #include <stdio.h>
 #define cycles() 0UL
@@ -54,13 +56,24 @@ static uint32_t inc_of(int32_t f_q16)
 }
 
 static sogi_t sc, sa;
+static sogi_f_t sf;
+
+static uint32_t fbits(float x)
+{
+    uint32_t b;
+    memcpy(&b, &x, sizeof b);
+    return b;
+}
+
+#define Q31_TO_F (1.0f / 2147483648.0f)
 
 int main(void)
 {
     board_init();
     sogi_init(&sc, SOGI_Q30(0.8));
     sogi_init(&sa, SOGI_Q30(0.8));
-    uint32_t ph = 0, hash = 2166136261u;
+    sogi_f_init(&sf, 0.8f);
+    uint32_t ph = 0, hash = 2166136261u, fhash = 2166136261u;
     int32_t bad = 0, first = -1;
     for (int16_t n = 0; n < N; n++) {
         /* 50 Hz, ramp to 55 Hz, step to 47 Hz. */
@@ -83,12 +96,16 @@ int main(void)
                 bad++;
                 break;
             }
+        sogi_f_step(&sf, (float)u * Q31_TO_F, (float)wt * Q31_TO_F);
+        fhash = (fhash ^ fbits(sf.al1)) * 16777619u;
+        fhash = (fhash ^ fbits(sf.be1)) * 16777619u;
         hash = (hash ^ (uint32_t)sc.al1) * 16777619u;
         hash = (hash ^ (uint32_t)sc.be1) * 16777619u;
         ph += inc;
     }
     printf("samples %d, C/asm mismatches %ld (first %ld)\n", N, (long)bad, (long)first);
     printf("checksum %08lx\n", (unsigned long)hash);
+    printf("float checksum %08lx\n", (unsigned long)fhash);
     printf("final alpha %08lx beta %08lx b0 %08lx a1 %08lx a2 %08lx\n", (unsigned long)(uint32_t)sc.al1,
            (unsigned long)(uint32_t)sc.be1, (unsigned long)(uint32_t)sc.b0, (unsigned long)(uint32_t)sc.a1, (unsigned long)(uint32_t)sc.a2);
 #ifndef HOST
@@ -101,12 +118,18 @@ int main(void)
     for (int16_t n = 0; n < 1000; n++)
         sogi_step_asm(&sa, (int32_t)n << 16, wt);
     uint32_t c_a = cycles() - t0;
+    float wtf = (float)wt * Q31_TO_F;
+    t0 = cycles();
+    for (int16_t n = 0; n < 1000; n++)
+        sogi_f_step(&sf, (float)n * (1.0f / 65536.0f), wtf);
+    uint32_t c_f = cycles() - t0;
     t0 = cycles();
     for (int16_t n = 0; n < 1000; n++)
         __asm__ volatile("" ::: "memory");
     uint32_t c_0 = cycles() - t0;
-    printf("cycles per sample (coefficient update + both filters): C %lu, asm %lu\n",
-           (unsigned long)((c_c - c_0) / 1000), (unsigned long)((c_a - c_0) / 1000));
+    printf("cycles per sample (coefficient update + both filters): Q31 C %lu, Q31 asm %lu, "
+           "float (software) %lu\n", (unsigned long)((c_c - c_0) / 1000),
+           (unsigned long)((c_a - c_0) / 1000), (unsigned long)((c_f - c_0) / 1000));
 #endif
     return 0;
 }

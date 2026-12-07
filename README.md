@@ -79,7 +79,41 @@ changing every sample:
 |---|---|
 | C vs assembly | identical in every coefficient and output |
 | Board vs host C | same output checksum |
-| Cycles per sample (coefficient update + both filters) | C 440, assembly 280 (2.8 % of a 10 kHz sample period) |
+| Cycles per sample (coefficient update + both filters) | C 440, assembly 284 (2.8 % of a 10 kHz sample period) |
+
+## Fixed point vs floating point
+
+`src/sogi_float.c` is the same SOGI in single-precision `float`, with the
+coefficients computed from the formulas directly (one division for 1/D,
+then multiplications) and the same direct-form-I filters. The 56800EX has
+**no FPU**: float arithmetic runs in software (compiler-rt's `__addsf3`,
+`__mulsf3`, `__divsf3`; 29 calls per sample here).
+
+Accuracy against double precision (`make host-test`, same inputs):
+
+| | Q31 / Q30 code | float |
+|---|---|---|
+| Coefficient error, 40-70 Hz, k = 0.5 ... 1.41 | a1 6e-9, a2 2e-9, b0 1e-9 | a1 3.3e-7, a2 1.7e-7, b0 5e-9 |
+| Output error, frequency changing every sample | alpha 8.7e-7, beta 1.0e-6 | alpha 4.0e-5, beta 3.8e-5 |
+| 60 s at 50 Hz (600 000 samples), alpha | RMS 6.0e-8, peak 2.0e-7 | RMS 2.2e-5, peak 3.4e-5 |
+| Error in the last 6 of those 60 s | RMS 6.0e-8 (no drift) | RMS 2.2e-5 (no drift) |
+
+The poles sit very close to z = 1, which amplifies coefficient errors:
+float's 24-bit mantissa gives a1 to about 3e-7, Q30 to about 1e-9, so the
+fixed-point SOGI is about 360 times more accurate (RMS) at the same word
+size. Neither builds up error over time.
+
+Speed on the MC56F83789 at 100 MHz (`make board-test`):
+
+| | cycles per sample | at 10 kHz |
+|---|---|---|
+| Q31, assembly | 284 | 2.8 % CPU |
+| Q31, C | 440 | 4.4 % CPU |
+| float (software) | 16 207 | 162 %: does not fit |
+
+On the board, the float version gives the same bits as on the host (both
+IEEE single precision, round to nearest; the host build uses
+`-ffp-contract=off`), and so does the Q31 C code.
 
 ## Using it
 
@@ -105,6 +139,7 @@ that pass the same registers but data pointers as word addresses need the
 - `src/sogi.h`, `src/sogi.c`: the SOGI in portable C (any compiler with
   64-bit integers).
 - `src/sogi_dsc.asm`: `sogi_step_asm`, the same in 56800EX assembly.
+- `src/sogi_float.h`, `src/sogi_float.c`: the floating-point version, for comparison.
 - `test/host_test.c`: accuracy against double precision.
 - `test/board_test.c`, `tools/board_run.py`: the board test (C vs asm, checksum,
   cycles); `src/board.c` sets up the clock and the cycle counter.

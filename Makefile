@@ -16,10 +16,10 @@ AS      := $(PYTHON) $(TOOLCHAIN)/tools/dsc-as
 
 all: build/board_test.bin
 
-build/%.s: src/%.c src/sogi.h | build
+build/%.s: src/%.c src/sogi.h src/sogi_float.h | build
 	$(CC) -S $< -o $@
 
-build/board_test.s: test/board_test.c src/sogi.h | build
+build/board_test.s: test/board_test.c src/sogi.h src/sogi_float.h | build
 	$(CC) -S $< -o $@
 
 RUNTIME := $(addprefix $(TOOLCHAIN)/runtime/,$(shell $(MAKE) -s -C $(TOOLCHAIN)/runtime list))
@@ -27,15 +27,15 @@ RUNTIME := $(addprefix $(TOOLCHAIN)/runtime/,$(shell $(MAKE) -s -C $(TOOLCHAIN)/
 $(RUNTIME):
 	$(MAKE) -C $(TOOLCHAIN)/runtime
 
-build/board_test.bin: build/board_test.s build/sogi.s build/board.s src/sogi_dsc.asm $(RUNTIME) | build
+build/board_test.bin: build/board_test.s build/sogi.s build/sogi_float.s build/board.s src/sogi_dsc.asm $(RUNTIME) | build
 	$(AS) -o $@ -l build/board_test.lst $(TOOLCHAIN)/runtime/crt0.asm build/board_test.s \
-	    build/sogi.s src/sogi_dsc.asm build/board.s $(addprefix -L ,$(RUNTIME))
+	    build/sogi.s build/sogi_float.s src/sogi_dsc.asm build/board.s $(addprefix -L ,$(RUNTIME))
 
-build/host_test: test/host_test.c src/sogi.c src/sogi.h | build
-	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Isrc test/host_test.c src/sogi.c -lm -o $@
+build/host_test: test/host_test.c src/sogi.c src/sogi.h src/sogi_float.c src/sogi_float.h | build
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -ffp-contract=off -Isrc test/host_test.c src/sogi.c src/sogi_float.c -lm -o $@
 
-build/board_test_host: test/board_test.c src/sogi.c src/sogi.h | build
-	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -DHOST -Isrc test/board_test.c src/sogi.c -o $@
+build/board_test_host: test/board_test.c src/sogi.c src/sogi_float.c src/sogi.h src/sogi_float.h | build
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -ffp-contract=off -DHOST -Isrc test/board_test.c src/sogi.c src/sogi_float.c -o $@
 
 host-test: build/host_test build/board_test_host
 	build/host_test
@@ -43,7 +43,8 @@ host-test: build/host_test build/board_test_host
 
 board-test: build/board_test.bin build/board_test_host
 	$(PYTHON) tools/board_run.py $(TOOLCHAIN) build/board_test.bin build/board_test.lst \
-	    $$(build/board_test_host | sed -n 's/^checksum //p')
+	    $$(build/board_test_host | sed -n 's/^checksum //p') \
+	    $$(build/board_test_host | sed -n 's/^float checksum //p')
 
 build:
 	mkdir -p $@
