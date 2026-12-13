@@ -29,10 +29,8 @@ for line in open(lst):
 
 p = dp.Probe()
 p.init()
-p.hw_reset()
-time.sleep(0.1)
-if not p.halted():
-    p.cmd([dp.CMD_HALT])
+# No RESET-pin pulse (hw_reset): on the MC56F83000-EVK it can leave the
+# chip unreachable until a power cycle. agent_start resets into debug mode.
 p.agent_start()
 words = p.agent_program(0, dp.load_image(image))
 p.agent_verify(0, words)
